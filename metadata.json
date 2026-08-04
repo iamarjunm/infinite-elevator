@@ -1,0 +1,6 @@
+{
+  "name": "Infinite Elevator",
+  "description": "A crazy 3D elevator ride to random weird websites.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -281,7 +281,7 @@ function ClassicBackroomsMonster() {
             overflow: 'hidden'
           }}>
             <style>
-              {\`
+              {`
                 .classic-jumpscare {
                    width: 100vw; height: 100vh;
                    background-image: repeating-linear-gradient(0deg, transparent, transparent 2px, #000 2px, #000 4px);
@@ -294,7 +294,7 @@ function ClassicBackroomsMonster() {
                   50% { transform: translate(-10px, -5px) scale(1.1); filter: invert(1) contrast(300%); }
                   100% { transform: translate(5px, 10px) scale(1.05); filter: contrast(500%) sepia(100%) hue-rotate(50deg); }
                 }
-              \`}
+              `}
             </style>
             <div className="classic-jumpscare" />
           </div>

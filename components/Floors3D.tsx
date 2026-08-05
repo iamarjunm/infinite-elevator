@@ -53,34 +53,408 @@ export function ExecutiveSuite() {
   );
 }
 
-export function Backrooms() {
+function BackroomsAudio() {
+  useEffect(() => {
+    let ctx: AudioContext | null = null;
+    let gain: GainNode | null = null;
+    let osc1: OscillatorNode | null = null;
+    let osc2: OscillatorNode | null = null;
+    let noise: AudioBufferSourceNode | null = null;
+    
+    try {
+      const AC = window.AudioContext || (window as any).webkitAudioContext;
+      if (AC) {
+        ctx = new AC();
+        gain = ctx.createGain();
+        
+        // Mains hum (50/60Hz)
+        osc1 = ctx.createOscillator();
+        osc1.type = 'sine';
+        osc1.frequency.value = 60;
+        
+        // Higher harmonic for fluorescent buzz
+        osc2 = ctx.createOscillator();
+        osc2.type = 'sawtooth';
+        osc2.frequency.value = 120;
+        
+        // White noise for static
+        const bufferSize = ctx.sampleRate * 2;
+        const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < bufferSize; i++) {
+          data[i] = Math.random() * 2 - 1;
+        }
+        noise = ctx.createBufferSource();
+        noise.buffer = buffer;
+        noise.loop = true;
+        
+        const noiseFilter = ctx.createBiquadFilter();
+        noiseFilter.type = 'bandpass';
+        noiseFilter.frequency.value = 1000;
+        noise.connect(noiseFilter);
+        
+        const noiseGain = ctx.createGain();
+        noiseGain.gain.value = 0.02;
+        noiseFilter.connect(noiseGain);
+        
+        const osc1Gain = ctx.createGain();
+        osc1Gain.gain.value = 0.15;
+        osc1.connect(osc1Gain);
+        
+        const osc2Gain = ctx.createGain();
+        osc2Gain.gain.value = 0.05;
+        osc2.connect(osc2Gain);
+        
+        noiseGain.connect(gain);
+        osc1Gain.connect(gain);
+        osc2Gain.connect(gain);
+        
+        gain.connect(ctx.destination);
+        gain.gain.value = 0;
+        gain.gain.linearRampToValueAtTime(1, ctx.currentTime + 2);
+        
+        osc1.start();
+        osc2.start();
+        noise.start();
+      }
+    } catch(e) {}
+    
+    return () => {
+      if (ctx) {
+        try {
+          if (gain) gain.gain.linearRampToValueAtTime(0, ctx.currentTime + 1);
+          setTimeout(() => {
+            try { if (osc1) osc1.stop(); } catch(e) {}
+            try { if (osc2) osc2.stop(); } catch(e) {}
+            try { if (noise) noise.stop(); } catch(e) {}
+            try { if (ctx) ctx.close(); } catch(e) {}
+          }, 1000);
+        } catch(e) {}
+      }
+    };
+  }, []);
+  
+  return null;
+}
+
+function CustomBackroomsMonster() {
+  const ref = useRef<THREE.Group>(null);
+  const { camera } = useThree();
+  const [screamed, setScreamed] = useState(false);
+  const [vanished, setVanished] = useState(false);
+  const triggerRef = useRef(false);
+  const spawnTime = useRef(0);
+  
+  useEffect(() => {
+    spawnTime.current = Date.now();
+    const handleReset = () => setVanished(true);
+    window.addEventListener('trigger-death', handleReset);
+    return () => window.removeEventListener('trigger-death', handleReset);
+  }, []);
+
+  useFrame((state, delta) => {
+    if (!ref.current || vanished) return;
+    
+    const monsterWorldPos = new THREE.Vector3();
+    ref.current.getWorldPosition(monsterWorldPos);
+    
+    if (screamed) {
+      const pullDir = new THREE.Vector3().subVectors(monsterWorldPos, camera.position).normalize();
+      camera.position.add(pullDir.multiplyScalar(delta * 15));
+      camera.position.x += (Math.random() - 0.5) * 1.5;
+      camera.position.y += (Math.random() - 0.5) * 1.5;
+      camera.position.z += (Math.random() - 0.5) * 1.5;
+      camera.lookAt(monsterWorldPos);
+      
+      ref.current.children.forEach(child => {
+        child.rotation.x += Math.random() * 2;
+        child.rotation.y += Math.random() * 2;
+        child.scale.setScalar(1 + Math.random() * 2);
+      });
+      return;
+    }
+    
+    const dist = camera.position.distanceTo(monsterWorldPos);
+    const timeAlive = (Date.now() - spawnTime.current) / 1000;
+    
+    let shouldTrigger = false;
+    let speed = 4;
+    
+    if (timeAlive > 30) speed = 12;
+    if (timeAlive > 60) speed = 25;
+    
+    if (dist <= 4.0 && !triggerRef.current) {
+      shouldTrigger = true;
+    }
+    
+    if (shouldTrigger) {
+      triggerRef.current = true;
+      setScreamed(true);
+      window.dispatchEvent(new CustomEvent('lock-movement', { detail: { locked: true } }));
+      
+      try {
+        const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioContext) {
+          const ctx = new AudioContext();
+          // Custom horrifying digital screech
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = 'square';
+          osc.frequency.setValueAtTime(400, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(10, ctx.currentTime + 1.0);
+          osc.frequency.linearRampToValueAtTime(800, ctx.currentTime + 1.5);
+          
+          const lfo = ctx.createOscillator();
+          lfo.type = 'sawtooth';
+          lfo.frequency.value = 50;
+          const lfoGain = ctx.createGain();
+          lfoGain.gain.value = 500;
+          lfo.connect(lfoGain);
+          lfoGain.connect(osc.frequency);
+          
+          gain.gain.setValueAtTime(3, ctx.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 1.5);
+          
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          
+          osc.start();
+          lfo.start();
+        }
+      } catch (e) {}
+      
+      setTimeout(() => {
+        setVanished(true);
+        window.dispatchEvent(new CustomEvent('lock-movement', { detail: { locked: false } }));
+        window.dispatchEvent(new CustomEvent('trigger-death'));
+      }, 1500);
+    }
+    
+    if (!triggerRef.current) {
+      const dirToPlayerWorld = new THREE.Vector3().subVectors(camera.position, monsterWorldPos);
+      dirToPlayerWorld.y = 0;
+      dirToPlayerWorld.normalize();
+      
+      const playerLookDir = new THREE.Vector3();
+      camera.getWorldDirection(playerLookDir);
+      playerLookDir.y = 0;
+      playerLookDir.normalize();
+      
+      const dot = dirToPlayerWorld.dot(playerLookDir);
+      const isLooking = dot < -0.5; 
+      
+      const moveDirLocal = dirToPlayerWorld.clone();
+      if (ref.current.parent) {
+         moveDirLocal.transformDirection(ref.current.parent.matrixWorld.clone().invert());
+      }
+      
+      if (!isLooking || timeAlive > 40) {
+        ref.current.position.add(moveDirLocal.multiplyScalar(delta * speed));
+      } else {
+        ref.current.position.add(moveDirLocal.multiplyScalar(delta * 0.5)); 
+      }
+      
+      const lookPos = camera.position.clone();
+      if (ref.current.parent) {
+         ref.current.parent.worldToLocal(lookPos);
+      }
+      lookPos.y = ref.current.position.y + 2;
+      ref.current.lookAt(lookPos);
+      
+      ref.current.position.y = 1.5 + Math.sin(state.clock.elapsedTime * 8) * 0.5;
+      
+      // Animate the custom monster body parts
+      ref.current.children.forEach((child, i) => {
+        child.rotation.x += delta * (i + 1);
+        child.rotation.y += delta * (i + 1) * 1.5;
+      });
+    }
+  });
+
+  if (vanished) return null;
+
   return (
-    <group position={[0, 0, -2.2]}>
-      {/* Floor */}
-      <mesh position={[0, -0.05, -50]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[200, 200]} />
-        <meshStandardMaterial color="#d9c791" roughness={0.9} />
+    <>
+      <group ref={ref} position={[0, 0, -40]}>
+        {/* Custom Abstract Monster - Shifting Geometry */}
+        <mesh>
+          <icosahedronGeometry args={[0.8, 0]} />
+          <meshStandardMaterial color="#000000" wireframe />
+        </mesh>
+        <mesh scale={[1.2, 1.2, 1.2]}>
+          <octahedronGeometry args={[0.8, 0]} />
+          <meshStandardMaterial color="#000000" wireframe={Math.random() > 0.5} />
+        </mesh>
+        <mesh scale={[1.5, 1.5, 1.5]}>
+          <dodecahedronGeometry args={[0.6, 0]} />
+          <meshStandardMaterial color="#000000" wireframe roughness={1} />
+        </mesh>
+        <pointLight color="#ff0000" intensity={2} distance={10} />
+      </group>
+
+      {screamed && (
+        <Html fullscreen zIndexRange={[100, 100]}>
+          <div style={{
+            position: 'absolute', top: 0, left: 0, width: '100vw', height: '100vh',
+            pointerEvents: 'none',
+            zIndex: 9999,
+            display: 'flex',
+            justifyContent: 'center',
+            alignItems: 'center',
+            background: 'black',
+            mixBlendMode: 'difference',
+            overflow: 'hidden'
+          }}>
+            <style>
+              {`
+                .custom-jumpscare {
+                   width: 200vw; height: 200vh;
+                   background: repeating-linear-gradient(45deg, #000, #000 10px, #fff 10px, #fff 20px);
+                   animation: custom-glitch 0.05s infinite;
+                   mix-blend-mode: exclusion;
+                }
+                @keyframes custom-glitch {
+                  0% { transform: translate(50px, 50px) rotate(5deg) scale(1.5); filter: invert(1); }
+                  50% { transform: translate(-50px, -50px) rotate(-5deg) scale(1.2); filter: invert(0); }
+                  100% { transform: translate(50px, -50px) rotate(15deg) scale(2); filter: invert(1) hue-rotate(180deg); }
+                }
+              `}
+            </style>
+            <div className="custom-jumpscare" />
+          </div>
+        </Html>
+      )}
+    </>
+  );
+}
+
+function BackroomsSlide({ position, rotation }: { position: [number, number, number], rotation: [number, number, number] }) {
+  return (
+    <group position={position} rotation={rotation}>
+      {/* Slide Ramp */}
+      <mesh position={[0, 1.5, 2]} rotation={[-Math.PI / 6, 0, 0]}>
+        <boxGeometry args={[1.5, 0.2, 5]} />
+        <meshStandardMaterial color="#b5a676" roughness={0.7} />
       </mesh>
-      {/* Ceiling */}
-      <mesh position={[0, 4, -50]} rotation={[Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[200, 200]} />
-        <meshStandardMaterial color="#e5e5e5" roughness={0.8} />
+      {/* Slide Sides */}
+      <mesh position={[-0.7, 1.7, 2]} rotation={[-Math.PI / 6, 0, 0]}>
+        <boxGeometry args={[0.1, 0.6, 5]} />
+        <meshStandardMaterial color="#c2b280" roughness={0.7} />
       </mesh>
-      {/* Dense Maze Walls */}
-      {Array.from({ length: 300 }).map((_, i) => (
-        <mesh key={i} position={[
-            (Math.round((Math.random() - 0.5) * 40)) * 4, 
-            2, 
-            -10 - (Math.round(Math.random() * 40)) * 4
-          ]} 
-          rotation={[0, Math.random() > 0.5 ? Math.PI / 2 : 0, 0]}>
-          <boxGeometry args={[8, 4, 0.5]} />
-          <meshStandardMaterial color="#e5d38c" roughness={1} />
+      <mesh position={[0.7, 1.7, 2]} rotation={[-Math.PI / 6, 0, 0]}>
+        <boxGeometry args={[0.1, 0.6, 5]} />
+        <meshStandardMaterial color="#c2b280" roughness={0.7} />
+      </mesh>
+      {/* Steps */}
+      {Array.from({ length: 8 }).map((_, i) => (
+        <mesh key={i} position={[0, i * 0.4 + 0.2, -0.5 - i * 0.3]}>
+          <boxGeometry args={[1.5, 0.4, 0.3]} />
+          <meshStandardMaterial color="#a3956a" roughness={0.9} />
         </mesh>
       ))}
-      <ambientLight intensity={0.3} color="#fef08a" />
-      {Array.from({ length: 20 }).map((_, i) => (
-         <pointLight key={i} position={[(Math.random() - 0.5) * 100, 3.8, -10 - Math.random() * 150]} intensity={1.5} color="#fef08a" distance={30} />
+    </group>
+  );
+}
+
+function FlickeringLight({ position }: { position: [number, number, number] }) {
+  const lightRef = useRef<THREE.PointLight>(null);
+  const [offset] = useState(() => Math.random() * 100);
+  
+  useFrame((state) => {
+    if (lightRef.current) {
+      // Create a buzzing fluorescent flicker
+      const flicker = Math.random() > 0.9 ? Math.random() * 0.5 : 1.5;
+      const wave = Math.sin(state.clock.elapsedTime * 10 + offset) * 0.2;
+      lightRef.current.intensity = flicker + wave;
+    }
+  });
+
+  return <pointLight ref={lightRef} position={position} color="#fef08a" distance={25} />;
+}
+
+export function Backrooms() {
+  const [mazeData] = useState(() => {
+    const walls = [];
+    const slides = [];
+    const lights = [];
+    
+    // Deterministic random for stable layout
+    let seed = 12345;
+    const rand = () => {
+      seed = (seed * 9301 + 49297) % 233280;
+      return seed / 233280;
+    };
+
+    // Generate maze walls
+    for (let i = 0; i < 400; i++) {
+      walls.push({
+        pos: [
+          Math.round((rand() - 0.5) * 50) * 4,
+          2,
+          -10 - Math.round(rand() * 50) * 4
+        ],
+        rot: [0, rand() > 0.5 ? Math.PI / 2 : 0, 0]
+      });
+    }
+
+    // Generate lights
+    for (let i = 0; i < 40; i++) {
+      lights.push([
+        (rand() - 0.5) * 150,
+        3.8,
+        -10 - rand() * 180
+      ]);
+    }
+
+    // Generate slides
+    for (let i = 0; i < 5; i++) {
+      slides.push({
+        pos: [
+          (rand() - 0.5) * 80,
+          0,
+          -20 - rand() * 100
+        ],
+        rot: [0, rand() * Math.PI * 2, 0]
+      });
+    }
+
+    return { walls, lights, slides };
+  });
+
+  return (
+    <group position={[0, 0, -2.2]}>
+      <BackroomsAudio />
+      <CustomBackroomsMonster />
+      
+      {/* Floor */}
+      <mesh position={[0, -0.05, -100]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[400, 400]} />
+        <meshStandardMaterial color="#c2b280" roughness={1} metalness={0} />
+      </mesh>
+      {/* Ceiling */}
+      <mesh position={[0, 4, -100]} rotation={[Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[400, 400]} />
+        <meshStandardMaterial color="#e5e5e5" roughness={0.9} />
+      </mesh>
+      
+      {/* Dense Maze Walls */}
+      {mazeData.walls.map((w, i) => (
+        <mesh key={`wall-${i}`} position={w.pos as [number, number, number]} rotation={w.rot as [number, number, number]}>
+          <boxGeometry args={[8, 4, 0.5]} />
+          <meshStandardMaterial color="#d9c791" roughness={1} />
+        </mesh>
+      ))}
+
+      {/* Slides */}
+      {mazeData.slides.map((s, i) => (
+        <BackroomsSlide key={`slide-${i}`} position={s.pos as [number, number, number]} rotation={s.rot as [number, number, number]} />
+      ))}
+
+      <ambientLight intensity={0.2} color="#fef08a" />
+      
+      {/* Flickering Lights */}
+      {mazeData.lights.map((pos, i) => (
+        <FlickeringLight key={`light-${i}`} position={pos as [number, number, number]} />
       ))}
     </group>
   );

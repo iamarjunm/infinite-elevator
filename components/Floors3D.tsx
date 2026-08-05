@@ -137,8 +137,14 @@ function BackroomsAudio() {
   return null;
 }
 
-function CustomBackroomsMonster() {
+function ClassicBackroomsMonster() {
   const ref = useRef<THREE.Group>(null);
+  const leftLegRef = useRef<THREE.Mesh>(null);
+  const rightLegRef = useRef<THREE.Mesh>(null);
+  const leftArmRef = useRef<THREE.Mesh>(null);
+  const rightArmRef = useRef<THREE.Mesh>(null);
+  const bodyRef = useRef<THREE.Mesh>(null);
+  
   const { camera } = useThree();
   const [screamed, setScreamed] = useState(false);
   const [vanished, setVanished] = useState(false);
@@ -158,19 +164,31 @@ function CustomBackroomsMonster() {
     const monsterWorldPos = new THREE.Vector3();
     ref.current.getWorldPosition(monsterWorldPos);
     
+    // Walking animation
+    const t = state.clock.elapsedTime;
+    const walkSpeed = screamed ? 20 : (Date.now() - spawnTime.current > 30000 ? 15 : 5);
+    
+    if (leftLegRef.current && rightLegRef.current && leftArmRef.current && rightArmRef.current && bodyRef.current) {
+      // Frantic, unnatural flailing walking cycle
+      leftLegRef.current.rotation.x = Math.sin(t * walkSpeed) * 0.8;
+      rightLegRef.current.rotation.x = Math.sin(t * walkSpeed + Math.PI) * 0.8;
+      leftArmRef.current.rotation.x = Math.sin(t * walkSpeed + Math.PI) * 1.2;
+      rightArmRef.current.rotation.x = Math.sin(t * walkSpeed) * 1.2;
+      
+      bodyRef.current.rotation.z = Math.sin(t * walkSpeed * 0.5) * 0.2;
+      bodyRef.current.position.y = 4.5 + Math.abs(Math.sin(t * walkSpeed)) * 0.3;
+      
+      // Weird twitching
+      ref.current.rotation.z = Math.sin(t * 30) * 0.05;
+    }
+    
     if (screamed) {
       const pullDir = new THREE.Vector3().subVectors(monsterWorldPos, camera.position).normalize();
-      camera.position.add(pullDir.multiplyScalar(delta * 15));
-      camera.position.x += (Math.random() - 0.5) * 1.5;
-      camera.position.y += (Math.random() - 0.5) * 1.5;
-      camera.position.z += (Math.random() - 0.5) * 1.5;
+      camera.position.add(pullDir.multiplyScalar(delta * 20));
+      camera.position.x += (Math.random() - 0.5) * 1.0;
+      camera.position.y += (Math.random() - 0.5) * 1.0;
+      camera.position.z += (Math.random() - 0.5) * 1.0;
       camera.lookAt(monsterWorldPos);
-      
-      ref.current.children.forEach(child => {
-        child.rotation.x += Math.random() * 2;
-        child.rotation.y += Math.random() * 2;
-        child.scale.setScalar(1 + Math.random() * 2);
-      });
       return;
     }
     
@@ -196,30 +214,27 @@ function CustomBackroomsMonster() {
         const AudioContext = window.AudioContext || (window as any).webkitAudioContext;
         if (AudioContext) {
           const ctx = new AudioContext();
-          // Custom horrifying digital screech
           const osc = ctx.createOscillator();
           const gain = ctx.createGain();
-          osc.type = 'square';
-          osc.frequency.setValueAtTime(400, ctx.currentTime);
-          osc.frequency.exponentialRampToValueAtTime(10, ctx.currentTime + 1.0);
-          osc.frequency.linearRampToValueAtTime(800, ctx.currentTime + 1.5);
+          osc.type = 'sawtooth';
+          osc.frequency.setValueAtTime(200, ctx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(10, ctx.currentTime + 1.5);
           
-          const lfo = ctx.createOscillator();
-          lfo.type = 'sawtooth';
-          lfo.frequency.value = 50;
-          const lfoGain = ctx.createGain();
-          lfoGain.gain.value = 500;
-          lfo.connect(lfoGain);
-          lfoGain.connect(osc.frequency);
+          const noiseBuffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+          const output = noiseBuffer.getChannelData(0);
+          for (let i = 0; i < noiseBuffer.length; i++) output[i] = Math.random() * 2 - 1;
+          const noiseSrc = ctx.createBufferSource();
+          noiseSrc.buffer = noiseBuffer;
           
-          gain.gain.setValueAtTime(3, ctx.currentTime);
+          gain.gain.setValueAtTime(4, ctx.currentTime);
           gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 1.5);
           
           osc.connect(gain);
+          noiseSrc.connect(gain);
           gain.connect(ctx.destination);
           
           osc.start();
-          lfo.start();
+          noiseSrc.start();
         }
       } catch (e) {}
       
@@ -248,26 +263,19 @@ function CustomBackroomsMonster() {
          moveDirLocal.transformDirection(ref.current.parent.matrixWorld.clone().invert());
       }
       
+      // If we are looking, it moves slightly slower, but still chases
       if (!isLooking || timeAlive > 40) {
         ref.current.position.add(moveDirLocal.multiplyScalar(delta * speed));
       } else {
-        ref.current.position.add(moveDirLocal.multiplyScalar(delta * 0.5)); 
+        ref.current.position.add(moveDirLocal.multiplyScalar(delta * speed * 0.3)); 
       }
       
       const lookPos = camera.position.clone();
       if (ref.current.parent) {
          ref.current.parent.worldToLocal(lookPos);
       }
-      lookPos.y = ref.current.position.y + 2;
+      lookPos.y = ref.current.position.y + 4.5;
       ref.current.lookAt(lookPos);
-      
-      ref.current.position.y = 1.5 + Math.sin(state.clock.elapsedTime * 8) * 0.5;
-      
-      // Animate the custom monster body parts
-      ref.current.children.forEach((child, i) => {
-        child.rotation.x += delta * (i + 1);
-        child.rotation.y += delta * (i + 1) * 1.5;
-      });
     }
   });
 
@@ -275,21 +283,58 @@ function CustomBackroomsMonster() {
 
   return (
     <>
-      <group ref={ref} position={[0, 0, -40]}>
-        {/* Custom Abstract Monster - Shifting Geometry */}
-        <mesh>
-          <icosahedronGeometry args={[0.8, 0]} />
-          <meshStandardMaterial color="#000000" wireframe />
+      <group ref={ref} position={[0, -9.8, -40]}>
+        {/* Classic "Bacteria" tall spindly entity */}
+        
+        {/* Main Body */}
+        <mesh ref={bodyRef} position={[0, 4.5, 0]}>
+          <cylinderGeometry args={[0.15, 0.1, 4, 8]} />
+          <meshStandardMaterial color="#050505" roughness={1} />
+          
+          {/* Head */}
+          <mesh position={[0, 2.2, 0]} rotation={[0.2, 0, 0]}>
+            <sphereGeometry args={[0.3, 16, 16]} />
+            <meshStandardMaterial color="#000000" roughness={1} />
+          </mesh>
+          
+          {/* Wire-like tangles around head */}
+          {Array.from({length: 10}).map((_, i) => (
+             <mesh key={i} position={[(Math.random()-0.5)*0.5, 2.2 + (Math.random()-0.5)*0.5, (Math.random()-0.5)*0.5]} rotation={[Math.random()*Math.PI, Math.random()*Math.PI, 0]}>
+               <cylinderGeometry args={[0.02, 0.02, 1, 4]} />
+               <meshStandardMaterial color="#000000" />
+             </mesh>
+          ))}
+          
+          {/* Arms attached to body */}
+          <group position={[-0.3, 1.5, 0]}>
+            <mesh ref={leftArmRef} position={[0, -1.5, 0]}>
+              <cylinderGeometry args={[0.08, 0.04, 3.5, 8]} />
+              <meshStandardMaterial color="#050505" />
+            </mesh>
+          </group>
+          
+          <group position={[0.3, 1.5, 0]}>
+            <mesh ref={rightArmRef} position={[0, -1.5, 0]}>
+              <cylinderGeometry args={[0.08, 0.04, 3.5, 8]} />
+              <meshStandardMaterial color="#050505" />
+            </mesh>
+          </group>
         </mesh>
-        <mesh scale={[1.2, 1.2, 1.2]}>
-          <octahedronGeometry args={[0.8, 0]} />
-          <meshStandardMaterial color="#000000" wireframe={Math.random() > 0.5} />
-        </mesh>
-        <mesh scale={[1.5, 1.5, 1.5]}>
-          <dodecahedronGeometry args={[0.6, 0]} />
-          <meshStandardMaterial color="#000000" wireframe roughness={1} />
-        </mesh>
-        <pointLight color="#ff0000" intensity={2} distance={10} />
+        
+        {/* Legs pivot from lower body (approx y=2.5) */}
+        <group position={[-0.2, 2.5, 0]}>
+          <mesh ref={leftLegRef} position={[0, -1.25, 0]}>
+            <cylinderGeometry args={[0.09, 0.05, 3.5, 8]} />
+            <meshStandardMaterial color="#050505" />
+          </mesh>
+        </group>
+        
+        <group position={[0.2, 2.5, 0]}>
+          <mesh ref={rightLegRef} position={[0, -1.25, 0]}>
+            <cylinderGeometry args={[0.09, 0.05, 3.5, 8]} />
+            <meshStandardMaterial color="#050505" />
+          </mesh>
+        </group>
       </group>
 
       {screamed && (
@@ -301,26 +346,27 @@ function CustomBackroomsMonster() {
             display: 'flex',
             justifyContent: 'center',
             alignItems: 'center',
-            background: 'black',
+            background: '#000',
             mixBlendMode: 'difference',
             overflow: 'hidden'
           }}>
             <style>
               {`
-                .custom-jumpscare {
-                   width: 200vw; height: 200vh;
-                   background: repeating-linear-gradient(45deg, #000, #000 10px, #fff 10px, #fff 20px);
-                   animation: custom-glitch 0.05s infinite;
-                   mix-blend-mode: exclusion;
+                .classic-jumpscare {
+                   width: 100vw; height: 100vh;
+                   background-image: repeating-linear-gradient(0deg, transparent, transparent 2px, #000 2px, #000 4px);
+                   background-size: 100% 4px;
+                   animation: classic-glitch 0.05s infinite;
+                   opacity: 0.8;
                 }
-                @keyframes custom-glitch {
-                  0% { transform: translate(50px, 50px) rotate(5deg) scale(1.5); filter: invert(1); }
-                  50% { transform: translate(-50px, -50px) rotate(-5deg) scale(1.2); filter: invert(0); }
-                  100% { transform: translate(50px, -50px) rotate(15deg) scale(2); filter: invert(1) hue-rotate(180deg); }
+                @keyframes classic-glitch {
+                  0% { transform: translate(10px, 5px) scale(1.05); filter: contrast(500%) sepia(100%) hue-rotate(-50deg); }
+                  50% { transform: translate(-10px, -5px) scale(1.1); filter: invert(1) contrast(300%); }
+                  100% { transform: translate(5px, 10px) scale(1.05); filter: contrast(500%) sepia(100%) hue-rotate(50deg); }
                 }
               `}
             </style>
-            <div className="custom-jumpscare" />
+            <div className="classic-jumpscare" />
           </div>
         </Html>
       )}
@@ -328,134 +374,186 @@ function CustomBackroomsMonster() {
   );
 }
 
-function BackroomsSlide({ position, rotation }: { position: [number, number, number], rotation: [number, number, number] }) {
+function BackroomsStairsSlide() {
   return (
-    <group position={position} rotation={rotation}>
+    <group position={[0, -5, -20]}>
+      {/* Hole border in First Floor */}
+      <mesh position={[0, 5, 0]}>
+         <boxGeometry args={[4.2, 0.1, 4.2]} />
+         <meshStandardMaterial color="#a09060" roughness={0.8} />
+      </mesh>
+      
       {/* Slide Ramp */}
-      <mesh position={[0, 1.5, 2]} rotation={[-Math.PI / 6, 0, 0]}>
-        <boxGeometry args={[1.5, 0.2, 5]} />
-        <meshStandardMaterial color="#b5a676" roughness={0.7} />
-      </mesh>
-      {/* Slide Sides */}
-      <mesh position={[-0.7, 1.7, 2]} rotation={[-Math.PI / 6, 0, 0]}>
-        <boxGeometry args={[0.1, 0.6, 5]} />
+      <mesh position={[1, 0, 0]} rotation={[-0.8, 0, 0]}>
+        <boxGeometry args={[1.2, 0.2, 14]} />
         <meshStandardMaterial color="#c2b280" roughness={0.7} />
       </mesh>
-      <mesh position={[0.7, 1.7, 2]} rotation={[-Math.PI / 6, 0, 0]}>
-        <boxGeometry args={[0.1, 0.6, 5]} />
+      <mesh position={[0.35, 0.5, 0]} rotation={[-0.8, 0, 0]}>
+        <boxGeometry args={[0.1, 0.8, 14]} />
         <meshStandardMaterial color="#c2b280" roughness={0.7} />
       </mesh>
-      {/* Steps */}
-      {Array.from({ length: 8 }).map((_, i) => (
-        <mesh key={i} position={[0, i * 0.4 + 0.2, -0.5 - i * 0.3]}>
-          <boxGeometry args={[1.5, 0.4, 0.3]} />
-          <meshStandardMaterial color="#a3956a" roughness={0.9} />
+      <mesh position={[1.65, 0.5, 0]} rotation={[-0.8, 0, 0]}>
+        <boxGeometry args={[0.1, 0.8, 14]} />
+        <meshStandardMaterial color="#c2b280" roughness={0.7} />
+      </mesh>
+      
+      {/* Stairs */}
+      {Array.from({ length: 20 }).map((_, i) => (
+        <mesh key={i} position={[-1, 4.5 - i * 0.5, 4.5 - i * 0.5]}>
+          <boxGeometry args={[1.5, 0.5, 0.5]} />
+          <meshStandardMaterial color="#908050" roughness={0.9} />
         </mesh>
       ))}
     </group>
   );
 }
 
-function FlickeringLight({ position }: { position: [number, number, number] }) {
+function FlickeringLight({ position, color = "#fef08a", distance = 25, intensity = 1 }: any) {
   const lightRef = useRef<THREE.PointLight>(null);
   const [offset] = useState(() => Math.random() * 100);
   
   useFrame((state) => {
     if (lightRef.current) {
-      // Create a buzzing fluorescent flicker
-      const flicker = Math.random() > 0.9 ? Math.random() * 0.5 : 1.5;
-      const wave = Math.sin(state.clock.elapsedTime * 10 + offset) * 0.2;
+      const flicker = Math.random() > 0.95 ? Math.random() * (intensity * 0.5) : intensity;
+      const wave = Math.sin(state.clock.elapsedTime * 10 + offset) * (intensity * 0.2);
       lightRef.current.intensity = flicker + wave;
     }
   });
 
-  return <pointLight ref={lightRef} position={position} color="#fef08a" distance={25} />;
+  return <pointLight ref={lightRef} position={position} color={color} distance={distance} />;
 }
 
 export function Backrooms() {
-  const [mazeData] = useState(() => {
-    const walls = [];
-    const slides = [];
-    const lights = [];
-    
-    // Deterministic random for stable layout
-    let seed = 12345;
-    const rand = () => {
-      seed = (seed * 9301 + 49297) % 233280;
-      return seed / 233280;
-    };
+  // Static structured rooms for the first floor
+  const firstFloorRooms = [
+    // Main hallway from elevator
+    { pos: [4, 2, -10], args: [0.5, 4, 20] },
+    { pos: [-4, 2, -10], args: [0.5, 4, 20] },
+    // Room 1 (Right)
+    { pos: [10, 2, -15], args: [12, 4, 0.5] },
+    { pos: [10, 2, -5], args: [12, 4, 0.5] },
+    { pos: [16, 2, -10], args: [0.5, 4, 10] },
+    // Room 2 (Left)
+    { pos: [-10, 2, -15], args: [12, 4, 0.5] },
+    { pos: [-10, 2, -5], args: [12, 4, 0.5] },
+    { pos: [-16, 2, -10], args: [0.5, 4, 10] },
+    // Back wall blocking forward except for the stair hole
+    { pos: [-10, 2, -22], args: [16, 4, 0.5] },
+    { pos: [10, 2, -22], args: [16, 4, 0.5] },
+    // Corridors stretching out
+    { pos: [0, 2, -25], args: [16, 4, 0.5] },
+    { pos: [0, 2, -35], args: [16, 4, 0.5] },
+    { pos: [8, 2, -30], args: [0.5, 4, 10] },
+    { pos: [-8, 2, -30], args: [0.5, 4, 10] },
+  ];
 
-    // Generate maze walls
-    for (let i = 0; i < 400; i++) {
-      walls.push({
-        pos: [
-          Math.round((rand() - 0.5) * 50) * 4,
-          2,
-          -10 - Math.round(rand() * 50) * 4
-        ],
-        rot: [0, rand() > 0.5 ? Math.PI / 2 : 0, 0]
-      });
+  // Concrete pillars for the basement
+  const basementPillars = [];
+  for (let x = -40; x <= 40; x += 15) {
+    for (let z = -20; z >= -100; z -= 15) {
+      if (x !== 0 || z !== -20) { // Keep stair landing clear
+        basementPillars.push({ pos: [x, -7.5, z] });
+      }
     }
-
-    // Generate lights
-    for (let i = 0; i < 40; i++) {
-      lights.push([
-        (rand() - 0.5) * 150,
-        3.8,
-        -10 - rand() * 180
-      ]);
-    }
-
-    // Generate slides
-    for (let i = 0; i < 5; i++) {
-      slides.push({
-        pos: [
-          (rand() - 0.5) * 80,
-          0,
-          -20 - rand() * 100
-        ],
-        rot: [0, rand() * Math.PI * 2, 0]
-      });
-    }
-
-    return { walls, lights, slides };
-  });
+  }
 
   return (
     <group position={[0, 0, -2.2]}>
       <BackroomsAudio />
-      <CustomBackroomsMonster />
+      <ClassicBackroomsMonster />
       
-      {/* Floor */}
-      <mesh position={[0, -0.05, -100]} rotation={[-Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[400, 400]} />
+      {/* 
+        FIRST FLOOR (y=0 to y=4) 
+      */}
+      {/* First Floor Ground (with a hole for stairs at 0, 0, -20) */}
+      <mesh position={[0, -0.05, -10]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[100, 20]} />
         <meshStandardMaterial color="#c2b280" roughness={1} metalness={0} />
       </mesh>
-      {/* Ceiling */}
-      <mesh position={[0, 4, -100]} rotation={[Math.PI / 2, 0, 0]}>
-        <planeGeometry args={[400, 400]} />
-        <meshStandardMaterial color="#e5e5e5" roughness={0.9} />
+      <mesh position={[-27, -0.05, -20]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[50, 4]} />
+        <meshStandardMaterial color="#c2b280" roughness={1} metalness={0} />
+      </mesh>
+      <mesh position={[27, -0.05, -20]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[50, 4]} />
+        <meshStandardMaterial color="#c2b280" roughness={1} metalness={0} />
+      </mesh>
+      <mesh position={[0, -0.05, -60]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[100, 76]} />
+        <meshStandardMaterial color="#c2b280" roughness={1} metalness={0} />
       </mesh>
       
-      {/* Dense Maze Walls */}
-      {mazeData.walls.map((w, i) => (
-        <mesh key={`wall-${i}`} position={w.pos as [number, number, number]} rotation={w.rot as [number, number, number]}>
-          <boxGeometry args={[8, 4, 0.5]} />
+      {/* First Floor Ceiling */}
+      <mesh position={[0, 4, -50]} rotation={[Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[100, 100]} />
+        <meshStandardMaterial color="#e5e5e5" roughness={0.9} />
+      </mesh>
+
+      {/* First Floor Rooms/Walls */}
+      {firstFloorRooms.map((w, i) => (
+        <mesh key={`ff-wall-${i}`} position={w.pos as [number, number, number]}>
+          <boxGeometry args={w.args as [number, number, number]} />
           <meshStandardMaterial color="#d9c791" roughness={1} />
         </mesh>
       ))}
 
-      {/* Slides */}
-      {mazeData.slides.map((s, i) => (
-        <BackroomsSlide key={`slide-${i}`} position={s.pos as [number, number, number]} rotation={s.rot as [number, number, number]} />
-      ))}
-
+      {/* First Floor Lights */}
+      <FlickeringLight position={[0, 3.8, -5]} intensity={1.5} />
+      <FlickeringLight position={[10, 3.8, -10]} intensity={1.5} />
+      <FlickeringLight position={[-10, 3.8, -10]} intensity={1.5} />
+      <FlickeringLight position={[0, 3.8, -30]} intensity={1.0} />
       <ambientLight intensity={0.2} color="#fef08a" />
       
-      {/* Flickering Lights */}
-      {mazeData.lights.map((pos, i) => (
-        <FlickeringLight key={`light-${i}`} position={pos as [number, number, number]} />
+      {/* 
+        STAIRS & SLIDE
+      */}
+      <BackroomsStairsSlide />
+
+      {/* 
+        BASEMENT (y=-10 to y=-5) 
+      */}
+      {/* Basement Floor (Dark Concrete) */}
+      <mesh position={[0, -10, -60]} rotation={[-Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[150, 120]} />
+        <meshStandardMaterial color="#111111" roughness={0.9} metalness={0.1} />
+      </mesh>
+      
+      {/* Basement Ceiling */}
+      <mesh position={[0, -5, -60]} rotation={[Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[150, 120]} />
+        <meshStandardMaterial color="#0a0a0a" roughness={1} />
+      </mesh>
+      
+      {/* Basement Walls (Outer Bounds) */}
+      <mesh position={[0, -7.5, -120]}>
+        <boxGeometry args={[150, 5, 1]} />
+        <meshStandardMaterial color="#111111" roughness={0.9} />
+      </mesh>
+      <mesh position={[0, -7.5, 0]}>
+        <boxGeometry args={[150, 5, 1]} />
+        <meshStandardMaterial color="#111111" roughness={0.9} />
+      </mesh>
+      <mesh position={[-75, -7.5, -60]}>
+        <boxGeometry args={[1, 5, 120]} />
+        <meshStandardMaterial color="#111111" roughness={0.9} />
+      </mesh>
+      <mesh position={[75, -7.5, -60]}>
+        <boxGeometry args={[1, 5, 120]} />
+        <meshStandardMaterial color="#111111" roughness={0.9} />
+      </mesh>
+
+      {/* Basement Pillars */}
+      {basementPillars.map((p, i) => (
+        <mesh key={`pillar-${i}`} position={p.pos as [number, number, number]}>
+          <boxGeometry args={[2, 5, 2]} />
+          <meshStandardMaterial color="#1a1a1a" roughness={0.9} />
+        </mesh>
       ))}
+
+      {/* Very faint, spooky basement lights */}
+      <FlickeringLight position={[0, -5.2, -25]} color="#ffffff" intensity={0.5} distance={15} />
+      <FlickeringLight position={[-20, -5.2, -60]} color="#ffffff" intensity={0.2} distance={20} />
+      <FlickeringLight position={[20, -5.2, -80]} color="#ffffff" intensity={0.2} distance={20} />
     </group>
   );
 }
